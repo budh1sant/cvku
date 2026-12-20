@@ -181,9 +181,9 @@
   .admin-card .sub{color:#b9d4cb;margin-bottom:22px;font-size:.95rem}
   .admin-field{margin-bottom:16px}
   .admin-field label{display:block;font-size:.88rem;font-weight:700;margin-bottom:6px;color:#cfe6dd}
-  .admin-field input,.admin-field textarea{width:100%;box-sizing:border-box;background:#fffdf7;color:#1d2b26;border:1px solid transparent;border-radius:12px;padding:12px 14px;font:inherit;font-size:.98rem}
+  .admin-field input,.admin-field textarea,.admin-field select{width:100%;box-sizing:border-box;background:#fffdf7;color:#1d2b26;border:1px solid transparent;border-radius:12px;padding:12px 14px;font:inherit;font-size:.98rem}
   .admin-field textarea{min-height:96px;resize:vertical;line-height:1.55}
-  .admin-field input:focus,.admin-field textarea:focus{outline:3px solid rgba(242,181,68,.65)}
+  .admin-field input:focus,.admin-field textarea:focus,.admin-field select:focus{outline:3px solid rgba(242,181,68,.65)}
   .admin-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px;align-items:center}
   .admin-btn{border:none;border-radius:999px;padding:12px 24px;font:inherit;font-weight:800;cursor:pointer;background:var(--coral);color:#fff}
   .admin-btn:hover{filter:brightness(1.07)}
@@ -839,6 +839,13 @@
         </div>
 
         <div class="admin-section">
+          <h3>Aplikasi &amp; karya yang bisa dibuka</h3>
+          <p>Ubah kategori, nama, deskripsi, dan URL tiap kartu. URL boleh dikosongkan, lalu isi keterangan pengganti tautan. Tombol ↑ ↓ untuk urutan, ✕ untuk hapus.</p>
+          <div id="app-editor"></div>
+          <button class="admin-btn teal" id="app-add" type="button">+ Tambah Aplikasi/Karya</button>
+        </div>
+
+        <div class="admin-section">
           <h3>Website sekolah yang saya kerjakan</h3>
           <p>Ubah nama, deskripsi, dan URL tiap kartu. Tombol ↑ ↓ untuk urutan, ✕ untuk hapus.</p>
           <div id="school-editor"></div>
@@ -884,14 +891,13 @@
   });
 
   var filterButtons = document.querySelectorAll(".filter-btn");
-  var cards = document.querySelectorAll("#cards .card");
 
   filterButtons.forEach(function (button) {
     button.addEventListener("click", function () {
       filterButtons.forEach(function (btn) { btn.classList.remove("active"); });
       button.classList.add("active");
       var filter = button.getAttribute("data-filter");
-      cards.forEach(function (card) {
+      document.querySelectorAll("#cards .card").forEach(function (card) {
         var show = filter === "semua" || card.getAttribute("data-category") === filter;
         card.classList.toggle("hidden", !show);
       });
@@ -925,7 +931,8 @@
   var ADMIN_EMAIL = "budisantosa80@guru.smk.belajar.id";
   var TOKEN_KEY = "portfolio_admin_token";
   var currentData = {};      // data jsonb terakhir dari Supabase
-  var editorSchools = [];    // daftar kartu di dashboard
+  var editorSchools = [];    // daftar kartu website sekolah di dashboard
+  var editorApps = [];       // daftar kartu aplikasi/karya di dashboard
 
   function $(id) { return document.getElementById(id); }
   function textOf(sel) { var el = document.querySelector(sel); return el ? el.textContent.trim() : ""; }
@@ -936,6 +943,46 @@
   function safeUrl(u) {
     try { var x = new URL(u); return (x.protocol === "http:" || x.protocol === "https:") ? x.href : "#"; }
     catch (e) { return "#"; }
+  }
+
+  /* --- render kartu aplikasi/karya dari data --- */
+  var APP_CATEGORIES = {
+    aplikasi: { label: "Aplikasi", cls: "kind" },
+    media: { label: "Media Pembelajaran", cls: "kind media" },
+    website: { label: "Website", cls: "kind web" }
+  };
+  function renderApps(list) {
+    var wrap = $("cards");
+    if (!wrap || !Array.isArray(list)) { return; }
+    wrap.textContent = "";
+    list.forEach(function (s) {
+      if (!s || typeof s !== "object") { return; }
+      var cat = APP_CATEGORIES[s.category] ? s.category : "aplikasi";
+      var card = document.createElement("article"); card.className = "card";
+      card.setAttribute("data-category", cat);
+      var kind = document.createElement("span"); kind.className = APP_CATEGORIES[cat].cls;
+      kind.textContent = APP_CATEGORIES[cat].label;
+      var h = document.createElement("h3"); h.textContent = s.nama || "";
+      var p = document.createElement("p"); p.textContent = s.deskripsi || "";
+      card.appendChild(kind); card.appendChild(h); card.appendChild(p);
+      var url = safeUrl((s.url || "").trim());
+      if (url !== "#") {
+        var a = document.createElement("a"); a.className = "open";
+        a.href = url; a.target = "_blank"; a.rel = "noopener";
+        a.textContent = "Buka Aplikasi →";
+        card.appendChild(a);
+      } else {
+        var note = document.createElement("span"); note.className = "no-link";
+        note.textContent = s.note || "Digunakan internal sekolah";
+        card.appendChild(note);
+      }
+      wrap.appendChild(card);
+    });
+    var active = document.querySelector(".filter-btn.active");
+    var filter = active ? active.getAttribute("data-filter") : "semua";
+    wrap.querySelectorAll(".card").forEach(function (card) {
+      card.classList.toggle("hidden", !(filter === "semua" || card.getAttribute("data-category") === filter));
+    });
   }
 
   /* --- render kartu sekolah dari data --- */
@@ -980,6 +1027,7 @@
         });
       }
     }
+    if (Array.isArray(d.apps)) { renderApps(d.apps); }
     if (Array.isArray(d.schools)) { renderSchools(d.schools); }
   }
 
@@ -993,6 +1041,20 @@
   }
 
   /* --- ambil isi saat ini dari halaman (untuk form dashboard) --- */
+  function appsFromPage() {
+    var out = [];
+    document.querySelectorAll("#cards .card").forEach(function (card) {
+      var a = card.querySelector("a.open");
+      out.push({
+        category: card.getAttribute("data-category") || "aplikasi",
+        nama: textOfEl(card, "h3"),
+        deskripsi: textOfEl(card, "p"),
+        url: a ? a.getAttribute("href") : "",
+        note: textOfEl(card, ".no-link")
+      });
+    });
+    return out;
+  }
   function schoolsFromPage() {
     var out = [];
     document.querySelectorAll("#school-cards .card").forEach(function (card) {
@@ -1080,7 +1142,9 @@
     $("f-badge").value = currentData.badge || textOf('[data-edit="badge"]');
     $("f-lead").value = currentData.lead || textOf('[data-edit="lead"]');
     $("f-tentang").value = currentData.tentang || tentangFromPage();
+    editorApps = Array.isArray(currentData.apps) ? JSON.parse(JSON.stringify(currentData.apps)) : appsFromPage();
     editorSchools = Array.isArray(currentData.schools) ? JSON.parse(JSON.stringify(currentData.schools)) : schoolsFromPage();
+    renderAppEditor();
     renderEditor();
   }
 
@@ -1094,6 +1158,64 @@
     wrap.appendChild(label); wrap.appendChild(input);
     return wrap;
   }
+
+  function categoryField(value, onChange) {
+    var wrap = document.createElement("div"); wrap.className = "admin-field";
+    var label = document.createElement("label"); label.textContent = "Kategori";
+    var select = document.createElement("select");
+    [["aplikasi", "Aplikasi"], ["media", "Media Pembelajaran"], ["website", "Website"]].forEach(function (opt) {
+      var o = document.createElement("option"); o.value = opt[0]; o.textContent = opt[1];
+      if (opt[0] === value) { o.selected = true; }
+      select.appendChild(o);
+    });
+    select.addEventListener("change", function () { onChange(select.value); });
+    wrap.appendChild(label); wrap.appendChild(select);
+    return wrap;
+  }
+
+  function renderAppEditor() {
+    var box = $("app-editor"); box.textContent = "";
+    editorApps.forEach(function (s, i) {
+      var row = document.createElement("div"); row.className = "school-row";
+      var head = document.createElement("div"); head.className = "row-head";
+      var title = document.createElement("strong"); title.textContent = (i + 1) + ". " + (s.nama || "Aplikasi/karya");
+      var tools = document.createElement("div"); tools.className = "row-tools";
+      [["↑", "Naik", function () { moveApp(i, -1); }],
+       ["↓", "Turun", function () { moveApp(i, 1); }],
+       ["✕", "Hapus", function () {
+          if (confirm("Hapus kartu \"" + (s.nama || "") + "\"?")) { editorApps.splice(i, 1); renderAppEditor(); }
+        }]].forEach(function (t) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = t[0];
+        b.title = t[1]; b.setAttribute("aria-label", t[1]);
+        if (t[1] === "Hapus") { b.className = "del"; }
+        b.addEventListener("click", t[2]); tools.appendChild(b);
+      });
+      head.appendChild(title); head.appendChild(tools); row.appendChild(head);
+      row.appendChild(categoryField(s.category || "aplikasi", function (v) { s.category = v; }));
+      row.appendChild(field("Nama aplikasi/karya", s.nama, function (v) { s.nama = v; title.textContent = (i + 1) + ". " + (v || "Aplikasi/karya"); }));
+      row.appendChild(field("Deskripsi", s.deskripsi, function (v) { s.deskripsi = v; }, true));
+      row.appendChild(field("URL (kosongkan bila tidak ada tautan)", s.url, function (v) { s.url = v; }));
+      row.appendChild(field("Keterangan bila URL kosong", s.note, function (v) { s.note = v; }));
+      box.appendChild(row);
+    });
+    if (!editorApps.length) {
+      var empty = document.createElement("p"); empty.textContent = "Belum ada kartu aplikasi/karya.";
+      box.appendChild(empty);
+    }
+  }
+  function moveApp(i, dir) {
+    var j = i + dir;
+    if (j < 0 || j >= editorApps.length) { return; }
+    var tmp = editorApps[i]; editorApps[i] = editorApps[j]; editorApps[j] = tmp;
+    renderAppEditor();
+  }
+  $("app-add").addEventListener("click", function () {
+    editorApps.push({ category: "aplikasi", nama: "", deskripsi: "", url: "https://", note: "" });
+    renderAppEditor();
+    var rows = $("app-editor").querySelectorAll(".school-row");
+    var last = rows[rows.length - 1];
+    if (last) { last.scrollIntoView({ behavior: "smooth", block: "center" }); var inp = last.querySelector("input"); if (inp) { inp.focus(); } }
+  });
 
   function renderEditor() {
     var box = $("school-editor"); box.textContent = "";
@@ -1151,6 +1273,13 @@
       badge: $("f-badge").value.trim(),
       lead: $("f-lead").value.trim(),
       tentang: $("f-tentang").value.trim(),
+      apps: editorApps.map(function (s) {
+        var url = (s.url || "").trim();
+        if (url === "https://" || url === "http://") { url = ""; }
+        return { category: APP_CATEGORIES[s.category] ? s.category : "aplikasi",
+                 nama: (s.nama || "").trim(), deskripsi: (s.deskripsi || "").trim(),
+                 url: url, note: (s.note || "").trim() };
+      }).filter(function (s) { return s.nama; }),
       schools: editorSchools.map(function (s) {
         return { kind: s.kind || "Website Sekolah", nama: (s.nama || "").trim(),
                  deskripsi: (s.deskripsi || "").trim(), url: (s.url || "").trim() };
@@ -1169,8 +1298,10 @@
     }).then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
       .then(function (res) {
         if (res.ok && Array.isArray(res.j) && res.j.length) {
-          currentData = data; editorSchools = JSON.parse(JSON.stringify(data.schools));
-          applyData(data); renderEditor();
+          currentData = data;
+          editorApps = JSON.parse(JSON.stringify(data.apps));
+          editorSchools = JSON.parse(JSON.stringify(data.schools));
+          applyData(data); renderAppEditor(); renderEditor();
           showMsg("admin-save-msg", "Berhasil disimpan. Klik Lihat Situs untuk melihat hasilnya.", true);
         } else if (res.status === 401 || res.status === 403 || (res.ok && Array.isArray(res.j) && !res.j.length)) {
           showMsg("admin-save-msg", "Gagal menyimpan: sesi tidak valid atau akun tidak berhak. Keluar lalu masuk lagi.", false);
